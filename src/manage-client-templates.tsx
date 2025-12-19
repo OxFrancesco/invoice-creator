@@ -1,12 +1,17 @@
-import { Action, ActionPanel, List, Form, Icon, useNavigation, confirmAlert, Alert, showToast, Toast } from "@raycast/api";
-import { useState, useEffect } from "react";
-import { useForm, FormValidation } from "@raycast/utils";
 import {
-  getTemplates,
-  saveTemplate,
-  deleteTemplate,
-  generateTemplateId,
-} from "./template-storage";
+  Action,
+  ActionPanel,
+  List,
+  Form,
+  Icon,
+  useNavigation,
+  confirmAlert,
+  Alert,
+  showToast,
+  Toast,
+} from "@raycast/api";
+import { useForm, FormValidation, usePromise } from "@raycast/utils";
+import { getTemplates, saveTemplate, deleteTemplate, generateTemplateId } from "./template-storage";
 import type { ClientTemplate } from "./types";
 
 interface TemplateFormValues {
@@ -39,14 +44,22 @@ function TemplateForm({ template, onSave }: { template?: ClientTemplate; onSave:
         },
       };
 
-      await saveTemplate(newTemplate);
-      await showToast({
-        style: Toast.Style.Success,
-        title: isEditing ? "Template updated" : "Template created",
-        message: formValues.clientName,
-      });
-      onSave();
-      pop();
+      try {
+        await saveTemplate(newTemplate);
+        await showToast({
+          style: Toast.Style.Success,
+          title: isEditing ? "Template updated" : "Template created",
+          message: formValues.clientName,
+        });
+        onSave();
+        pop();
+      } catch (error) {
+        await showToast({
+          style: Toast.Style.Failure,
+          title: "Failed to save template",
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
     },
     initialValues: {
       clientName: template?.client.name || "",
@@ -91,19 +104,7 @@ function TemplateForm({ template, onSave }: { template?: ClientTemplate; onSave:
 }
 
 export default function Command() {
-  const { push } = useNavigation();
-  const [templates, setTemplates] = useState<ClientTemplate[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  async function loadTemplates() {
-    const data = await getTemplates();
-    setTemplates(data);
-    setIsLoading(false);
-  }
-
-  useEffect(() => {
-    loadTemplates();
-  }, []);
+  const { data: templates = [], isLoading, revalidate: loadTemplates } = usePromise(getTemplates, []);
 
   async function handleDelete(template: ClientTemplate) {
     if (
@@ -127,11 +128,7 @@ export default function Command() {
         icon={Icon.Person}
         actions={
           <ActionPanel>
-            <Action.Push
-              title="Create Template"
-              icon={Icon.Plus}
-              target={<TemplateForm onSave={loadTemplates} />}
-            />
+            <Action.Push title="Create Template" icon={Icon.Plus} target={<TemplateForm onSave={loadTemplates} />} />
           </ActionPanel>
         }
       />
@@ -140,9 +137,7 @@ export default function Command() {
           key={template.id}
           title={template.name}
           subtitle={template.client.addressLine1}
-          accessories={[
-            { text: template.service.price || "No default price" },
-          ]}
+          accessories={[{ text: template.service.price || "No default price" }]}
           icon={Icon.Building}
           actions={
             <ActionPanel>
