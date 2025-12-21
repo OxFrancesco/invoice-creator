@@ -1,12 +1,17 @@
-import { Action, ActionPanel, List, Form, Icon, useNavigation, confirmAlert, Alert, showToast, Toast } from "@raycast/api";
-import { useState, useEffect } from "react";
-import { useForm, FormValidation } from "@raycast/utils";
 import {
-  getSenderProfiles,
-  saveSenderProfile,
-  deleteSenderProfile,
-  generateProfileId,
-} from "./template-storage";
+  Action,
+  ActionPanel,
+  List,
+  Form,
+  Icon,
+  useNavigation,
+  confirmAlert,
+  Alert,
+  showToast,
+  Toast,
+} from "@raycast/api";
+import { useForm, FormValidation, usePromise } from "@raycast/utils";
+import { getSenderProfiles, saveSenderProfile, deleteSenderProfile, generateProfileId } from "./template-storage";
 import type { SenderProfile } from "./types";
 
 interface ProfileFormValues {
@@ -53,14 +58,22 @@ function ProfileForm({ profile, onSave }: { profile?: SenderProfile; onSave: () 
         evmAddress: formValues.evmAddress || undefined,
       };
 
-      await saveSenderProfile(newProfile);
-      await showToast({
-        style: Toast.Style.Success,
-        title: isEditing ? "Profile updated" : "Profile created",
-        message: formValues.name,
-      });
-      onSave();
-      pop();
+      try {
+        await saveSenderProfile(newProfile);
+        await showToast({
+          style: Toast.Style.Success,
+          title: isEditing ? "Profile updated" : "Profile created",
+          message: formValues.name,
+        });
+        onSave();
+        pop();
+      } catch (error) {
+        await showToast({
+          style: Toast.Style.Failure,
+          title: "Failed to save profile",
+          message: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
     },
     initialValues: {
       name: profile?.sender.name || "",
@@ -111,7 +124,11 @@ function ProfileForm({ profile, onSave }: { profile?: SenderProfile; onSave: () 
       <Form.TextField title="Bank Address" placeholder="100 Bank St, NY" {...itemProps.bankAddress} />
       <Form.TextField title="IBAN" placeholder="US12345678901234567890" {...itemProps.iban} />
       <Form.TextField title="SWIFT/BIC" placeholder="BOFAUS3N" {...itemProps.swiftBic} />
-      <Form.TextField title="Beneficiary Name" placeholder="Same as your name if empty" {...itemProps.beneficiaryName} />
+      <Form.TextField
+        title="Beneficiary Name"
+        placeholder="Same as your name if empty"
+        {...itemProps.beneficiaryName}
+      />
       <Form.TextField title="Beneficiary Address" placeholder="Your full address" {...itemProps.beneficiaryAddress} />
 
       <Form.Separator />
@@ -123,19 +140,7 @@ function ProfileForm({ profile, onSave }: { profile?: SenderProfile; onSave: () 
 }
 
 export default function Command() {
-  const { push } = useNavigation();
-  const [profiles, setProfiles] = useState<SenderProfile[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  async function loadProfiles() {
-    const data = await getSenderProfiles();
-    setProfiles(data);
-    setIsLoading(false);
-  }
-
-  useEffect(() => {
-    loadProfiles();
-  }, []);
+  const { data: profiles = [], isLoading, revalidate: loadProfiles } = usePromise(getSenderProfiles, []);
 
   async function handleDelete(profile: SenderProfile) {
     if (
@@ -159,11 +164,7 @@ export default function Command() {
         icon={Icon.Person}
         actions={
           <ActionPanel>
-            <Action.Push
-              title="Create Profile"
-              icon={Icon.Plus}
-              target={<ProfileForm onSave={loadProfiles} />}
-            />
+            <Action.Push title="Create Profile" icon={Icon.Plus} target={<ProfileForm onSave={loadProfiles} />} />
           </ActionPanel>
         }
       />

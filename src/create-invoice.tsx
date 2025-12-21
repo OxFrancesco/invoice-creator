@@ -1,15 +1,12 @@
 import { Action, ActionPanel, Form, showHUD, open, Icon, showToast, Toast } from "@raycast/api";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { writeFile } from "fs/promises";
 import { homedir } from "os";
 import { join } from "path";
+import { usePromise } from "@raycast/utils";
 import { generateInvoicePdf } from "./invoice-template";
-import {
-  getTemplates,
-  getLastInvoiceNumber,
-  saveLastInvoiceNumber,
-  getSenderProfiles,
-} from "./template-storage";
+import { saveLastInvoiceNumber } from "./template-storage";
+import { fetchInitialData } from "./fetch-utils";
 import type { InvoiceData, ClientTemplate, SenderInfo, BankDetails, SenderProfile } from "./types";
 
 function formatDate(date: Date): string {
@@ -34,7 +31,6 @@ function getMonthStartEnd(): { start: Date; end: Date } {
 }
 
 export default function Command() {
-  const [isLoading, setIsLoading] = useState(true);
   const [senderProfiles, setSenderProfiles] = useState<SenderProfile[]>([]);
   const [templates, setTemplates] = useState<ClientTemplate[]>([]);
 
@@ -59,24 +55,18 @@ export default function Command() {
   const [periodStart, setPeriodStart] = useState<Date>(defaultPeriodStart);
   const [periodEnd, setPeriodEnd] = useState<Date>(defaultPeriodEnd);
 
-  useEffect(() => {
-    async function init() {
-      const [profiles, clientTemplates, lastNum] = await Promise.all([
-        getSenderProfiles(),
-        getTemplates(),
-        getLastInvoiceNumber(),
-      ]);
+  const { isLoading } = usePromise(fetchInitialData, [], {
+    onData: (data) => {
+      setSenderProfiles(data.profiles);
+      setTemplates(data.clientTemplates);
 
-      setSenderProfiles(profiles);
-      setTemplates(clientTemplates);
-
-      if (lastNum !== null) {
-        setInvoiceNumber(String(lastNum + 1));
+      if (data.lastNum !== null) {
+        setInvoiceNumber(String(data.lastNum + 1));
       }
 
       // Auto-select first profile if available
-      if (profiles.length > 0) {
-        const firstProfile = profiles[0];
+      if (data.profiles.length > 0 && !selectedProfileId) {
+        const firstProfile = data.profiles[0];
         setSelectedProfileId(firstProfile.id);
         setSender(firstProfile.sender);
         setBankDetails(firstProfile.bankDetails);
@@ -84,8 +74,8 @@ export default function Command() {
       }
 
       // Auto-select first template if available
-      if (clientTemplates.length > 0) {
-        const firstTemplate = clientTemplates[0];
+      if (data.clientTemplates.length > 0 && !selectedTemplateId) {
+        const firstTemplate = data.clientTemplates[0];
         setSelectedTemplateId(firstTemplate.id);
         setClientName(firstTemplate.client.name);
         setClientAddress1(firstTemplate.client.addressLine1);
@@ -94,11 +84,8 @@ export default function Command() {
         setServiceDescription(firstTemplate.service.description);
         setPrice(firstTemplate.service.price);
       }
-
-      setIsLoading(false);
-    }
-    init();
-  }, []);
+    },
+  });
 
   function loadSenderProfile(profileId: string) {
     setSelectedProfileId(profileId);
@@ -222,12 +209,7 @@ export default function Command() {
         ))}
       </Form.Dropdown>
 
-      <Form.Dropdown
-        id="templateSelector"
-        title="Client"
-        value={selectedTemplateId}
-        onChange={loadTemplate}
-      >
+      <Form.Dropdown id="templateSelector" title="Client" value={selectedTemplateId} onChange={loadTemplate}>
         {templates.map((t) => (
           <Form.Dropdown.Item key={t.id} value={t.id} title={t.name} icon={Icon.Building} />
         ))}
